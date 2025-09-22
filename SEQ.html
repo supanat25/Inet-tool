@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="th">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>จัดการ seq ของ prefix-list</title>
+  <style>
+    body {
+      font-family: system-ui, Segoe UI, Roboto, Arial;
+      margin: 20px;
+      background: #f7fafc;
+      color: #0f172a
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto
+    }
+
+    textarea {
+      width: 100%;
+      height: 250px;
+      padding: 10px;
+      font-family: monospace;
+      font-size: 13px
+    }
+
+    input,
+    button {
+      padding: 8px;
+      font-size: 14px;
+      margin-top: 5px
+    }
+
+    button {
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      margin-top: 10px
+    }
+
+    button:hover {
+      background: #1d4ed8
+    }
+
+    pre {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      padding: 12px;
+      margin-top: 10px;
+      white-space: pre-wrap;
+      font-family: monospace;
+    }
+
+    label {
+      font-weight: 600;
+      display: block;
+      margin-top: 10px
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 10px
+    }
+
+    .oldSeq {
+      color: green;
+    }
+
+    .newSeq {
+      color: black;
+    }
+
+    button#clearBtn {
+      background: #dc2626;
+    }
+
+    button#copyBtn {
+      background: #33ac45;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h2>จัดการ seq ของ prefix-list</h2>
+
+    <label for="input">ใส่ ip prefix-list</label>
+    <textarea id="input" placeholder="วาง ip prefix-list ที่นี่..."></textarea>
+
+    <div class="row">
+      <button id="checkBtn">ตรวจหา seq ที่หายและ seq ถัดไป</button>
+      <button id="clearBtn">ล้างทั้งหมด</button>
+    </div>
+
+    <h3>SEQ ที่โบ๋ก็คือ!!!</h3>
+    <pre id="output">(ยังไม่มีผลลัพธ์)</pre>
+
+    <hr>
+
+    <label for="seqInput">ใส่เลข seq ที่ต้องการ</label>
+    <input type="text" id="seqInput" placeholder="เช่น 2510" style="width:200px">
+
+    <label for="ipInput">ใส่ IP prefix</label>
+    <input type="text" id="ipInput" placeholder="เช่น 203.150.190.0/29" style="width:300px">
+
+    <button id="generateBtn">สร้าง</button>
+    <button id="copyBtn">คัดลอก</button>
+    <pre id="newLine">(ยังไม่มีผลลัพธ์)</pre>
+  </div>
+
+  <script>
+    function parseSeqLines(text) {
+      const re = /seq\s+(\d+)\s+permit\s+([^\s]+)/gi;
+      const items = [];
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        items.push({ seq: parseInt(m[1], 10), line: m[0], isOld: true });
+      }
+      return items.sort((a, b) => a.seq - b.seq);
+    }
+
+    function findMissing(seqs) {
+      if (seqs.length === 0) return [];
+      const min = Math.min(...seqs);
+      const max = Math.max(...seqs);
+      const step = 10;
+      const start = Math.floor(min / step) * step || step;
+      const missing = [];
+      for (let s = start; s <= max; s += step) {
+        if (!seqs.includes(s)) missing.push(s);
+      }
+      return missing;
+    }
+
+    document.getElementById('checkBtn').addEventListener('click', () => {
+      const text = document.getElementById('input').value;
+      const items = parseSeqLines(text);
+      const seqs = items.map(i => i.seq);
+      const out = document.getElementById('output');
+
+      if (seqs.length === 0) { out.textContent = 'ไม่พบ seq ใดๆ ในข้อความ'; return; }
+
+      const missing = findMissing(seqs);
+      const nextSeq = Math.max(...seqs) + 10;
+
+      let result = '';
+      if (missing.length === 0) result += 'ไม่มี seq ที่ขาด\n';
+      else result += 'seq ที่ขาด: ' + missing.join(', ') + '\n';
+      result += 'seq ถัดไป: ' + nextSeq;
+
+      out.textContent = result;
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      document.getElementById('input').value = '';
+      document.getElementById('seqInput').value = '';
+      document.getElementById('ipInput').value = '';
+      document.getElementById('output').textContent = '(ยังไม่มีผลลัพธ์)';
+      document.getElementById('newLine').textContent = '(ยังไม่มีผลลัพธ์)';
+    });
+
+    document.getElementById('generateBtn').addEventListener('click', () => {
+      const seq = document.getElementById('seqInput').value.trim();
+      const ip = document.getElementById('ipInput').value.trim();
+      const out = document.getElementById('newLine');
+      const textarea = document.getElementById('input');
+
+      if (!seq || !ip) {
+        out.textContent = "กรุณากรอกทั้ง seq และ IP prefix";
+        return;
+      }
+
+      const newItem = { seq: parseInt(seq, 10), line: `seq ${seq} permit ${ip}`, isOld: false };
+
+      // นำไปรวมกับ prefix-list เดิม
+      const existing = parseSeqLines(textarea.value);
+      existing.push(newItem);
+
+      const sorted = existing.sort((a, b) => a.seq - b.seq);
+
+      // สร้างผลลัพธ์ทั้งหมด พร้อม header และ footer
+      let resultHTML = "ip prefix-list MIGRATION-PREFIXES\n!\nip prefix-list MAIN-PREFIXES\n";
+      resultHTML += sorted.map(i => {
+        const cls = i.isOld ? 'oldSeq' : 'newSeq';
+        return `<span class="${cls}">${i.line}</span>`;
+      }).join('\n');
+      resultHTML += "\n!";
+
+      out.innerHTML = resultHTML;
+    });
+
+    document.getElementById('copyBtn').addEventListener('click', () => {
+      const out = document.getElementById('newLine');
+      if (out.innerHTML === '(ยังไม่มีผลลัพธ์)') {
+        alert("ยังไม่มีผลลัพธ์ให้คัดลอก");
+        return;
+      }
+
+      const temp = document.createElement('textarea');
+      temp.value = out.innerText;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+      alert('คัดลอกผลลัพธ์เรียบร้อยแล้ว');
+    });
+  </script>
+</body>
+
+</html>
